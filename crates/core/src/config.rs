@@ -99,6 +99,7 @@ pub enum Island {
     Cpu,
     Disk,
     Network,
+    DeviceBatteries,
     Ai,
     Github,
     ScreenTime,
@@ -116,6 +117,7 @@ impl Island {
         Island::Cpu,
         Island::Disk,
         Island::Network,
+        Island::DeviceBatteries,
         Island::Ai,
         Island::Github,
         Island::ScreenTime,
@@ -500,6 +502,14 @@ mod tests {
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn device_batteries_can_be_added_to_the_bar() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"device-batteries\"]");
+        assert_eq!(c.bar.order, [Island::Status, Island::Pill, Island::Apps, Island::DeviceBatteries]);
+        assert!(Island::ALL.contains(&Island::DeviceBatteries));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

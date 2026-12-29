@@ -78,6 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::DeviceBatteries if !s.detail.is_empty() => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -96,6 +97,7 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
+        Island::DeviceBatteries => st.net.lowest_device_battery().map_or_else(String::new, |(name, level)| format!("{name} {}", smooth_core::i18n::percent(level))),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
@@ -135,6 +137,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
+        Island::DeviceBatteries => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -232,6 +235,14 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::CHARGING[i.min(10)]
     } else {
         g::BATTERY[i.min(10)]
+    }
+}
+
+pub fn device_battery_color(c: &Palette, level: u8) -> Color {
+    match level {
+        0..=10 => c.bad,
+        11..=20 => c.warn,
+        _ => c.accent,
     }
 }
 
@@ -363,6 +374,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
                 }
             }
+        }
+        Island::DeviceBatteries => {
+            let level = st.net.lowest_device_battery().map(|(_, level)| level);
+            let text = level.map(smooth_core::i18n::percent).unwrap_or_else(|| "—".into());
+            let color = level.map_or(c.dim, |level| device_battery_color(&c, level));
+            f.icon(g::BLUETOOTH, 16.0, color);
+            f.gap(5.0);
+            f.sized(&text, &smooth_core::i18n::percent(100), 13.0, 600, if level.is_some() { c.text } else { c.dim });
         }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {

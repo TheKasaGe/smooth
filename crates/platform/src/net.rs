@@ -47,6 +47,15 @@ pub struct Net {
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
 }
+impl Net {
+    pub fn connected_devices(&self) -> impl Iterator<Item = &Bluetooth> {
+        self.devices.iter().filter(move |d| self.bluetooth == Some(true) && d.connected)
+    }
+
+    pub fn lowest_device_battery(&self) -> Option<(&str, u8)> {
+        self.connected_devices().filter_map(|d| Some((d.name.as_str(), d.battery?))).min_by_key(|&(_, battery)| battery)
+    }
+}
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
@@ -314,13 +323,16 @@ fn paired() -> Vec<Bluetooth> {
                 .into_iter()
                 .filter_map(|d| {
                     let v = d.Properties().ok()?.Lookup(BATTERY).ok()?.cast::<windows::Foundation::IReference<u8>>().ok()?.Value().ok()?;
+                    if v > 100 {
+                        return None;
+                    }
                     Some((d.Name().ok()?.to_string(), v))
                 })
                 .collect())
         };
         for (name, v) in levels().unwrap_or_default() {
             if let Some(d) = out.iter_mut().find(|d| d.connected && name.starts_with(&d.name)) {
-                d.battery = Some(v.min(100));
+                d.battery = Some(v);
             }
         }
     }
@@ -435,6 +447,21 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lowest_charge_uses_only_connected_devices_with_a_reading() {
+        let device = |name: &str, connected, battery| Bluetooth { name: name.into(), connected, battery };
+        let mut net = Net {
+            bluetooth: Some(true),
+            devices: vec![device("Keyboard", true, Some(88)), device("Mouse", false, Some(1)), device("Headphones", true, Some(0)), device("Controller", true, None)],
+            ..Net::default()
+        };
+        assert_eq!(net.lowest_device_battery(), Some(("Headphones", 0)));
+        assert_eq!(net.connected_devices().count(), 3);
+        net.bluetooth = Some(false);
+        assert_eq!(net.lowest_device_battery(), None);
+        assert_eq!(net.connected_devices().count(), 0);
+    }
 
     #[test]
     fn read_again_only_when_our_adapter_finishes_scanning() {

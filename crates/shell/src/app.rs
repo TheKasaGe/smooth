@@ -66,6 +66,7 @@ pub enum Tick {
     Files,
     Towns,
     Rescan,
+    Devices,
     Weather,
     Calendars,
     Github,
@@ -509,6 +510,12 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        let devices = matches!(self.panel(), Some(What::Quick(Quick::Bluetooth) | What::Widget(Island::DeviceBatteries))) || bar && self.st.cfg.bar.order.contains(&Island::DeviceBatteries);
+        if devices && !self.waiting(Tick::Devices) {
+            self.after(Tick::Devices, 0);
+        } else if !devices {
+            self.cancel(Tick::Devices);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -645,13 +652,14 @@ impl App {
                 }
             }
             Tick::Rescan => {
-                let cmd = match self.panel() {
-                    Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
-                    Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
-                    _ => return,
-                };
-                let _ = self.to.net.send(cmd);
-                self.after(Tick::Rescan, 10_000);
+                if self.panel() == Some(&What::Quick(Quick::Wifi)) {
+                    let _ = self.to.net.send(net::Cmd::Scan);
+                    self.after(Tick::Rescan, 10_000);
+                }
+            }
+            Tick::Devices => {
+                let _ = self.to.net.send(net::Cmd::Devices);
+                self.after(Tick::Devices, 10_000);
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
@@ -1713,9 +1721,13 @@ impl App {
                 let _ = self.to.power.send(power::Pick::Refresh);
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 match q {
-                    Quick::Wifi | Quick::Bluetooth => {
+                    Quick::Wifi => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                    }
+                    Quick::Bluetooth => {
+                        self.forget_password();
+                        self.later(Tick::Devices, 0);
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
@@ -1726,6 +1738,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::DeviceBatteries) => self.later(Tick::Devices, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
